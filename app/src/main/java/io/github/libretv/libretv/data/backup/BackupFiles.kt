@@ -22,8 +22,8 @@ data class BackupFile(val name: String, val uri: Uri, val modifiedMs: Long)
  */
 object BackupFiles {
     private val FOLDER = io.github.libretv.libretv.APP_NAME
-    /** This build's backups first, then those of the app's other names (Android 9 and older let one app read another's). */
-    private val FOLDERS = (listOf(FOLDER) + io.github.libretv.libretv.APP_NAMES).distinct()
+    /** Only this app's own folder: backups written under other app names are not listed. */
+    private val FOLDERS = listOf(FOLDER)
     private val PREFIXES = FOLDERS.map { it.lowercase() + "-backup-" }
     private fun isBackup(name: String) = PREFIXES.any { name.startsWith(it) } && name.endsWith(".json")
 

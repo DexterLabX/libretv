@@ -18,7 +18,7 @@
 
 ## Funcionalidades
 
-- **Fontes IPTV** — M3U/M3U8 e portais Xtream Codes.
+- **Fontes IPTV** — M3U/M3U8, portais Xtream Codes e portais Stalker.
 - **Guia de programação** — suporte a XMLTV/EPG.
 - **TV em direto** — navegação por grupos, favoritos e pesquisa.
 - **Filmes e séries** — biblioteca organizada para conteúdo VOD.

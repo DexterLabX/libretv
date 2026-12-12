@@ -18,7 +18,6 @@ import androidx.tvprovider.media.tv.ChannelLogoUtils
 import androidx.tvprovider.media.tv.PreviewProgram
 import androidx.tvprovider.media.tv.TvContractCompat
 import io.github.libretv.libretv.data.db.ChannelEntity
-import io.github.libretv.libretv.ui.isTvDevice
 import io.github.libretv.libretv.ui.t
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -72,7 +71,7 @@ object HomeChannels {
     /** Keeps the rows in step with the favourites and history, from now until the app's process ends. */
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     fun start(context: Context, graph: AppGraph) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !isTvDevice(context)) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return // LibreTV only runs on TV (leanback required)
         if (context.packageManager.hasSystemFeature("amazon.hardware.fire_tv")) return // Fire TV shows no app rows
         if (!started.compareAndSet(false, true)) return
         val app = context.applicationContext

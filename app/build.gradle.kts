@@ -16,7 +16,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = "0.1.0"
         resValue("string", "app_name", "LibreTV")
     }
     // No Google-encrypted dependency list in the APK: F-Droid and IzzyOnDroid reject it.

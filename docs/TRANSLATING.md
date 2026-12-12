@@ -31,7 +31,7 @@ Some keys contain `%s` / `%d` placeholders (also positional, like `%1$s` and
 in your translation — the tests compare them with the key. A literal percent
 sign is written `%%` and needs no translation change.
 
-Proper names (the app's name, league and provider names, file formats) are
+Proper names (the app's name and provider names, file formats) are
 usually kept as they are; translate the generic words around them.
 
 ## Checking a translation

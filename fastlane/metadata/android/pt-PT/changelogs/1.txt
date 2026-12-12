@@ -1,1 +1,1 @@
-Primeira versão do LibreTV para Android TV e Google TV: fontes M3U e Xtream, guia XMLTV, TV em direto, Filmes & Séries, gravações, controlo parental e sincronização opcional.
+Primeira versão do LibreTV para Android TV e Google TV: fontes M3U, Xtream e Stalker, guia XMLTV, TV em direto, Filmes & Séries, gravações e controlo parental.

@@ -53,8 +53,7 @@ class Backup(private val db: LibreTVDatabase, private val settings: SettingsStor
     }
 
     private fun checkHeader(root: JSONObject) {
-        // Renaming the app: keep accepting the other names, or their backups (and the Move button) won't restore.
-        require(root.optString("app") in io.github.libretv.libretv.APP_NAMES) { "Not a ${io.github.libretv.libretv.APP_NAME} backup" }
+        require(root.optString("app") == io.github.libretv.libretv.APP_NAME) { "Not a ${io.github.libretv.libretv.APP_NAME} backup" }
         require(root.optInt("format") in 1..FORMAT) { "This backup was made by a newer ${io.github.libretv.libretv.APP_NAME}" }
     }
 

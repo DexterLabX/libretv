@@ -62,7 +62,7 @@ object I18n {
         obj.keys().asSequence().associateWith { obj.getString(it) }
     }.getOrDefault(emptyMap())
 
-    fun t(english: String): String = io.github.libretv.libretv.branded(table[english] ?: english)
+    fun t(english: String): String = table[english] ?: english
 }
 
 /** Translates an English UI text (see [I18n]). */

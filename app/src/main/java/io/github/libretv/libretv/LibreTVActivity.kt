@@ -30,7 +30,6 @@ import io.github.libretv.libretv.player.BackgroundPlayback
 import io.github.libretv.libretv.player.ExternalPlayer
 import io.github.libretv.libretv.ui.AppRoot
 import io.github.libretv.libretv.ui.LocalGraph
-import io.github.libretv.libretv.ui.isTvDevice
 import io.github.libretv.libretv.ui.player.RemoteButtons
 import io.github.libretv.libretv.ui.t
 import io.github.libretv.libretv.ui.theme.LibreTVTheme
@@ -122,7 +121,7 @@ class LibreTVActivity : ComponentActivity() {
         }.getOrDefault(false)
     }
 
-    /** "Switch to picture-in-picture on Home": only where the video is in view (fullscreen, the phone's Live screen), only while something plays. */
+    /** "Switch to picture-in-picture on Home": only where the video is in view (fullscreen player), only while something plays. */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val player = graph.player
@@ -159,14 +158,13 @@ class LibreTVActivity : ComponentActivity() {
     /** "Keep playing in the background" took over when LibreTV left the screen (see [onPause]). */
     private var playingInBackground = false
 
-    private val onTv get() = isTvDevice(this)
-
     // Started here, while still on screen: Android doesn't let a hidden app start a foreground service.
+    // LibreTV only runs on TV (leanback required in the manifest), so the "is TV" flag is always true.
     override fun onPause() {
         super.onPause()
         val player = graph.player
         if (!isChangingConfigurations && !ExternalPlayer.handedOff &&
-            BackgroundPlayback.wanted(onTv, player.backgroundPlayback, player.engine.state.value.isPlaying, isInPictureInPictureMode)
+            BackgroundPlayback.wanted(true, player.backgroundPlayback, player.engine.state.value.isPlaying, isInPictureInPictureMode)
         ) {
             playingInBackground = runCatching { BackgroundPlayback.start(this) }.isSuccess
         }
