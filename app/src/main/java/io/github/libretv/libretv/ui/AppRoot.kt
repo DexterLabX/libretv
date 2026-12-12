@@ -44,7 +44,7 @@ fun AppRoot() {
     val nav = remember { Navigator(Screen.Loading) }
 
     LaunchedEffect(Unit) {
-        val opening = graph.openChannel.value != null // started from a channel on the TV home screen
+        val opening = graph.openedFromHome // started from a channel on the TV home screen
         val playlists = graph.db.playlists().all()
         if (playlists.isEmpty()) {
             nav.replaceAll(Screen.Welcome)
@@ -65,8 +65,7 @@ fun AppRoot() {
     // A film or episode picked in the home screen's Watch Next row: its page (Resume is there).
     LaunchedEffect(Unit) {
         graph.openTitle.collect { pick ->
-            val (playlistId, key) = pick ?: return@collect
-            graph.openTitle.value = null
+            val (playlistId, key) = pick
             val screen = when {
                 key.startsWith("movie:") -> key.removePrefix("movie:").toLongOrNull()?.let { Screen.MovieDetails(playlistId, it) }
                 else -> graph.library.progress(playlistId, key)?.seriesId?.let { Screen.SeriesDetails(playlistId, it) }
@@ -79,8 +78,7 @@ fun AppRoot() {
     // A channel picked on the TV home screen: play it fullscreen.
     LaunchedEffect(Unit) {
         graph.openChannel.collect { pick ->
-            val (playlistId, key) = pick ?: return@collect
-            graph.openChannel.value = null
+            val (playlistId, key) = pick
             val channel = graph.db.channels().byKey(playlistId, key) ?: return@collect
             val playlist = graph.playlists.get(playlistId) ?: return@collect
             if (graph.settings.settings.first().activePlaylistId != playlistId) graph.settings.update { it.copy(activePlaylistId = playlistId) }
@@ -153,8 +151,10 @@ fun AppRoot() {
             // With no PIN (forgotten and recovered) nothing could open it: the kids profile then asks nothing.
             val grownUpsOnly = kids && !unlocked && appSettings.pinHash != null && nav.current !in KIDS_SCREENS
             val settingsLocked = grownUpsOnly || (nav.current == Screen.Settings && appSettings.lockSettings && appSettings.pinHash != null && !unlocked)
-            val reminderDue by graph.reminderDue.collectAsState()
-            val restoreUri by graph.restoreRequest.collectAsState()
+            var reminderDue by androidx.compose.runtime.remember { mutableStateOf<io.github.libretv.libretv.data.Reminder?>(null) }
+            LaunchedEffect(Unit) { graph.reminderDue.collect { reminderDue = it } }
+            var restoreUri by androidx.compose.runtime.remember { mutableStateOf<android.net.Uri?>(null) }
+            LaunchedEffect(Unit) { graph.restoreRequest.collect { restoreUri = it } }
             // Profiles: "Who's watching?" once when the player first shows (with two or more), and from the side menu.
             val askProfile by graph.askProfile.collectAsState()
             var askedAtStart by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -250,13 +250,13 @@ fun AppRoot() {
                 settingsLocked -> io.github.libretv.libretv.ui.components.PinDialog(t("Enter the PIN to open Settings"), onPin = ::unlock, onCancel = { nav.back() })
                 // A restore replaces the settings: with Settings locked, the PIN comes first.
                 restoreUri != null && appSettings.lockSettings && appSettings.pinHash != null && !unlocked ->
-                    io.github.libretv.libretv.ui.components.PinDialog(t("Enter the PIN to open Settings"), onPin = ::unlock, onCancel = { graph.restoreRequest.value = null })
-                restoreUri != null -> restoreUri?.let { uri -> io.github.libretv.libretv.ui.settings.RestoreBackupDialog(uri) { graph.restoreRequest.value = null } }
+                    io.github.libretv.libretv.ui.components.PinDialog(t("Enter the PIN to open Settings"), onPin = ::unlock, onCancel = { restoreUri = null })
+                restoreUri != null -> restoreUri?.let { uri -> io.github.libretv.libretv.ui.settings.RestoreBackupDialog(uri) { restoreUri = null } }
                 reminderDue != null -> reminderDue?.let { r ->
                     io.github.libretv.libretv.ui.components.ReminderPrompt(r, onWatch = {
-                        graph.reminderDue.value = null
-                        graph.openChannel.value = r.playlistId to r.stableKey // plays it fullscreen (locked channels ask for the PIN)
-                    }, onDismiss = { graph.reminderDue.value = null })
+                        reminderDue = null
+                        graph.sendOpenChannel(r.playlistId to r.stableKey) // plays it fullscreen (locked channels ask for the PIN)
+                    }, onDismiss = { reminderDue = null })
                 }
             }
         }

@@ -38,6 +38,10 @@ class LibreTVActivity : ComponentActivity() {
 
     private val graph get() = (application as LibreTVApp).graph
 
+    /** POST_NOTIFICATIONS (API 33+): asked once the viewer has a reminder, so reminders can notify. Nothing to do with the answer. */
+    private val notificationsPermission =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Android TV / Google TV: always landscape.
@@ -48,19 +52,19 @@ class LibreTVActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalGraph provides graph) { AppRoot() }
             }
         }
-        HomeChannels.parse(intent?.dataString)?.let { graph.openChannel.value = it }
-        HomeChannels.parseTitle(intent?.dataString)?.let { graph.openTitle.value = it }
+        HomeChannels.parse(intent?.dataString)?.let { graph.sendOpenChannel(it) }
+        HomeChannels.parseTitle(intent?.dataString)?.let { graph.sendOpenTitle(it) }
         // Not again after a restore restarts the screen, nor when LibreTV is reopened from Recents (Android replays the
         // intent that opened the file there;).
         if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
-            backupFileIn(intent)?.let { graph.restoreRequest.value = it }
+            backupFileIn(intent)?.let { graph.sendRestoreRequest(it) }
         }
         HomeChannels.start(this, graph)
         if (Build.VERSION.SDK_INT >= 33) {
             lifecycleScope.launch {
                 graph.settings.settings.first { it.reminders.isNotEmpty() }
                 if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
+                    notificationsPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
         }
@@ -150,9 +154,9 @@ class LibreTVActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        HomeChannels.parse(intent.dataString)?.let { graph.openChannel.value = it }
-        HomeChannels.parseTitle(intent.dataString)?.let { graph.openTitle.value = it }
-        backupFileIn(intent)?.let { graph.restoreRequest.value = it }
+        HomeChannels.parse(intent.dataString)?.let { graph.sendOpenChannel(it) }
+        HomeChannels.parseTitle(intent.dataString)?.let { graph.sendOpenTitle(it) }
+        backupFileIn(intent)?.let { graph.sendRestoreRequest(it) }
     }
 
     /** "Keep playing in the background" took over when LibreTV left the screen (see [onPause]). */

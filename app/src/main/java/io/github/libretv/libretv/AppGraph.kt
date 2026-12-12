@@ -15,6 +15,7 @@ import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,19 +34,45 @@ class AppGraph(context: Context) {
             kotlinx.coroutines.CoroutineExceptionHandler { _, e -> android.util.Log.w("LibreTV", "Background task failed", e) },
     )
     val channels: ChannelRepository by lazy { ChannelRepository(db, sortSetting = settings.settings.map { it.channelSort }, favoritesSort = settings.settings.map { it.favoritesSort }, repeatsAsSources = settings.settings.map { it.repeatsAsSources }, plainNames = settings.settings.map { it.plainChannelNames }) }
-    /** Long press of Back: return to fullscreen from anywhere (the "Long Back"). */
+    // One-shot events: a buffered Channel, so an event fired before any screen is listening (a channel
+    // picked on the TV home screen while the app was closed) is delivered once, to the first collector,
+    // and never replayed. Emitters never block (trySend); collectors take each event exactly once.
     /** A channel picked on the TV home screen (playlist id, channel key), until the app opens it. */
-    val openChannel = kotlinx.coroutines.flow.MutableStateFlow<Pair<Long, String>?>(null)
+    private val openChannelChan = kotlinx.coroutines.channels.Channel<Pair<Long, String>>(kotlinx.coroutines.channels.Channel.BUFFERED)
+    val openChannel: kotlinx.coroutines.flow.Flow<Pair<Long, String>> = openChannelChan.receiveAsFlow()
+    fun sendOpenChannel(pick: Pair<Long, String>) {
+        openedFromHome = true
+        openChannelChan.trySend(pick)
+    }
+
+    /** True once [sendOpenChannel] ever fired: the app was started from a home-screen channel (AppRoot reads it at startup). */
+    @Volatile var openedFromHome = false
+        private set
+
     /** A film or episode picked in the home screen's Watch Next row (playlist id, item key): its page opens. */
-    val openTitle = kotlinx.coroutines.flow.MutableStateFlow<Pair<Long, String>?>(null)
+    private val openTitleChan = kotlinx.coroutines.channels.Channel<Pair<Long, String>>(kotlinx.coroutines.channels.Channel.BUFFERED)
+    val openTitle: kotlinx.coroutines.flow.Flow<Pair<Long, String>> = openTitleChan.receiveAsFlow()
+    fun sendOpenTitle(pick: Pair<Long, String>) { openTitleChan.trySend(pick) }
+
     /** A programme reminder that is due while the app is on screen. */
-    val reminderDue = kotlinx.coroutines.flow.MutableStateFlow<io.github.libretv.libretv.data.Reminder?>(null)
+    private val reminderChan = kotlinx.coroutines.channels.Channel<io.github.libretv.libretv.data.Reminder>(kotlinx.coroutines.channels.Channel.BUFFERED)
+    val reminderDue: kotlinx.coroutines.flow.Flow<io.github.libretv.libretv.data.Reminder> = reminderChan.receiveAsFlow()
+    fun sendReminder(r: io.github.libretv.libretv.data.Reminder) { reminderChan.trySend(r) }
+
     /** A backup file opened from a file manager: LibreTV asks whether to restore it. */
-    val restoreRequest = kotlinx.coroutines.flow.MutableStateFlow<android.net.Uri?>(null)
-    /** "Who's watching?" is open (Settings → Profiles: at start and from the side menu). */
+    private val restoreChan = kotlinx.coroutines.channels.Channel<android.net.Uri>(kotlinx.coroutines.channels.Channel.BUFFERED)
+    val restoreRequest: kotlinx.coroutines.flow.Flow<android.net.Uri> = restoreChan.receiveAsFlow()
+    fun sendRestoreRequest(uri: android.net.Uri) { restoreChan.trySend(uri) }
+
+    /** "Who's watching?" is open (Settings → Profiles: at start and from the side menu). State, not an event. */
     val askProfile = kotlinx.coroutines.flow.MutableStateFlow(false)
-    /** Watch in multi-view: the channel picked for the tile beside the one on screen (taken once). */
-    val multiViewExtra = kotlinx.coroutines.flow.MutableStateFlow<io.github.libretv.libretv.data.db.ChannelEntity?>(null)
+
+    /** Watch in multi-view: the channel picked for the tile beside the one on screen (taken once). No emitter today. */
+    private val multiViewExtraChan = kotlinx.coroutines.channels.Channel<io.github.libretv.libretv.data.db.ChannelEntity>(kotlinx.coroutines.channels.Channel.BUFFERED)
+    fun sendMultiViewExtra(channel: io.github.libretv.libretv.data.db.ChannelEntity) { multiViewExtraChan.trySend(channel) }
+    fun takeMultiViewExtra(): io.github.libretv.libretv.data.db.ChannelEntity? = multiViewExtraChan.tryReceive().getOrNull()
+
+    /** Long press of Back: return to fullscreen from anywhere (the "Long Back"). Two collectors, so a SharedFlow. */
     val longBack = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** Movies & Series (Xtream). */
@@ -55,20 +82,13 @@ class AppGraph(context: Context) {
     /** Stalker portals; their channels' links are made at play time, on the player's loading thread. */
     val stalker: io.github.libretv.libretv.data.stalker.StalkerPortal by lazy { io.github.libretv.libretv.data.stalker.StalkerPortal(http) }
 
+    /** Stalker portal links; their channels' links are made at play time, on the player's loading thread. */
+    val stalkerLinks: io.github.libretv.libretv.data.stalker.StalkerLinkResolver by lazy {
+        io.github.libretv.libretv.data.stalker.DbStalkerLinkResolver(db, stalker)
+    }
+
     val player: PlayerController by lazy {
-        io.github.libretv.libretv.data.stalker.StalkerLinks.resolve = { link ->
-            io.github.libretv.libretv.data.stalker.StalkerLinks.parse(link)?.let { (playlistId, cmd) ->
-                val p = kotlinx.coroutines.runBlocking { db.playlists().get(playlistId) }
-                if (p?.url == null || p.xtreamUser == null) null else stalker.link(p.url, p.xtreamUser, cmd, p.userAgent, p.xtreamPass)
-            }
-        }
-        io.github.libretv.libretv.data.stalker.StalkerLinks.headers = { link ->
-            io.github.libretv.libretv.data.stalker.StalkerLinks.parse(link)?.let { (playlistId, _) ->
-                val p = kotlinx.coroutines.runBlocking { db.playlists().get(playlistId) }
-                if (p?.url == null || p.xtreamUser == null) null else io.github.libretv.libretv.data.stalker.StalkerLinks.boxHeaders(p.url, p.xtreamUser)
-            }.orEmpty()
-        }
-        PlayerController(appContext, http, settings, channels, appScope)
+        PlayerController(appContext, http, settings, channels, appScope, stalkerLinks)
     }
 
     val playlists: PlaylistRepository by lazy {

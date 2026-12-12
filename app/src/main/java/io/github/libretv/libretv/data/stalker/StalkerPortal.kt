@@ -132,7 +132,8 @@ object StalkerBox {
 
 /**
  * How a Stalker channel's link is stored: its playlist and the portal command, made into a playable link only at play
- * time ([resolve], set by AppGraph; the player calls it on its loading thread, so every reconnect gets a fresh link).
+ * time (by the injected [StalkerLinkResolver]; the player calls it on its loading thread, so every reconnect gets a
+ * fresh link). Everything here is a pure function of the stored link — nothing mutable.
  */
 object StalkerLinks {
     const val SCHEME = "stalker"
@@ -151,14 +152,10 @@ object StalkerLinks {
         return id to java.net.URLDecoder.decode(cmd, "UTF-8")
     }
 
-    @Volatile var resolve: (String) -> String? = { null }
-
     /**
      * Headers a portal channel's stream goes out with, as a MAG box sends them: its model, the MAC cookie and the portal
      * as referrer (the stream server reset every connection that came without them; an alternative player played).
      */
-    @Volatile var headers: (String) -> Map<String, String> = { emptyMap() }
-
     fun boxHeaders(portal: String, mac: String, zone: String = java.util.TimeZone.getDefault().id): Map<String, String> = mapOf(
         "X-User-Agent" to "Model: MAG250; Link: WiFi",
         "Cookie" to "mac=$mac; stb_lang=en; timezone=$zone",

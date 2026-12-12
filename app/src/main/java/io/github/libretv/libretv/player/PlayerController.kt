@@ -33,6 +33,8 @@ class PlayerController(
     private val settingsStore: SettingsStore,
     private val channels: ChannelRepository,
     private val scope: CoroutineScope,
+    /** Resolves Stalker portal links for the engine; wired once by AppGraph. */
+    private val stalkerLinks: io.github.libretv.libretv.data.stalker.StalkerLinkResolver = io.github.libretv.libretv.data.stalker.NoStalkerLinkResolver,
 ) {
     private var engineOrNull: Media3Engine? = null
     private var settings = AppSettings()
@@ -141,7 +143,7 @@ class PlayerController(
         get() {
             engineOrNull?.let { return it }
             if (Looper.myLooper() == Looper.getMainLooper()) {
-                return Media3Engine(context, http, settings).also { engineOrNull = it; it.onEnded = ::archiveEnded; it.onGiveUp = ::failover; it.onArchiveIgnored = ::archiveIgnored }
+                return Media3Engine(context, http, settings, stalkerLinks).also { engineOrNull = it; it.onEnded = ::archiveEnded; it.onGiveUp = ::failover; it.onArchiveIgnored = ::archiveIgnored }
             }
             val created = java.util.concurrent.CompletableFuture<Media3Engine>()
             Handler(Looper.getMainLooper()).post { created.complete(engine) }

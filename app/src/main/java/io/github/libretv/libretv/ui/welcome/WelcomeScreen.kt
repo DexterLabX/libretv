@@ -72,11 +72,11 @@ fun WelcomeScreen() {
             value = runCatching { io.github.libretv.libretv.data.backup.BackupFiles.list(context).firstOrNull() }.getOrNull()
         }
         val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) graph.restoreRequest.value = uri // the restore dialog asks before anything is replaced
+            if (uri != null) graph.sendRestoreRequest(uri) // the restore dialog asks before anything is replaced
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             latest?.let { f ->
-                io.github.libretv.libretv.ui.components.ActionButton(t("Restore") + ": " + f.name.removePrefix("libretv-backup-").removeSuffix(".json"), { graph.restoreRequest.value = f.uri }, tag = "welcome_restore_latest")
+                io.github.libretv.libretv.ui.components.ActionButton(t("Restore") + ": " + f.name.removePrefix("libretv-backup-").removeSuffix(".json"), { graph.sendRestoreRequest(f.uri) }, tag = "welcome_restore_latest")
             }
             io.github.libretv.libretv.ui.components.ActionButton(t("Restore a backup"), {
                 runCatching { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }.onFailure { note = t("This device can't pick a file.") }

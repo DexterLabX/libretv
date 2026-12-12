@@ -133,8 +133,7 @@ fun MultiViewScreen() {
             tiles[0] = TileChoice(current, playing, from?.let { tf("Playing from %s", it.playlist.name) })
         }
         // Watch in multi-view: the picked channel in the next tile (within the account's connections).
-        graph.multiViewExtra.value?.let { extra ->
-            graph.multiViewExtra.value = null
+        graph.takeMultiViewExtra()?.let { extra ->
             if (extra.stableKey != current?.stableKey || extra.playlistId != current?.playlistId) {
                 tiles[1] = withinLimit(graph, extra, tiles.filterIndexed { i, _ -> i != 1 }.filterNotNull(), limits)
             }

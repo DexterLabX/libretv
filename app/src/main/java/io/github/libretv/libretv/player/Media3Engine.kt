@@ -47,6 +47,8 @@ class Media3Engine(
     private val context: Context,
     private val http: OkHttpClient,
     private var settings: AppSettings,
+    /** Stalker portal links are resolved fresh on every (re)connect; the app wires the DB-backed one. */
+    private val stalkerLinks: io.github.libretv.libretv.data.stalker.StalkerLinkResolver = io.github.libretv.libretv.data.stalker.NoStalkerLinkResolver,
 
     private val watchdog: StallWatchdog = StallWatchdog(),
 ) : PlaybackEngine {
@@ -428,8 +430,8 @@ class Media3Engine(
             val proxied = UdpProxy.rewrite(spec.uri.toString(), settings.udpProxy)
             if (proxied != spec.uri.toString()) spec.withUri(android.net.Uri.parse(proxied))
             else if (spec.uri.scheme != io.github.libretv.libretv.data.stalker.StalkerLinks.SCHEME) spec
-            else spec.withUri(android.net.Uri.parse(io.github.libretv.libretv.data.stalker.StalkerLinks.resolve(spec.uri.toString()) ?: throw java.io.IOException("The portal gave no link for this channel")))
-                .withAdditionalHeaders(io.github.libretv.libretv.data.stalker.StalkerLinks.headers(spec.uri.toString()))
+            else spec.withUri(android.net.Uri.parse(stalkerLinks.resolve(spec.uri.toString()) ?: throw java.io.IOException("The portal gave no link for this channel")))
+                .withAdditionalHeaders(stalkerLinks.headers(spec.uri.toString()))
         }
         // Rewind live TV: an ordinary live link plays from the buffer once it has a few seconds (else as usual).
         val local = if (bufferable(r)) bufferedLocal?.takeIf { bufferedLink == r.url && liveBuffer?.alive == true } ?: run { startBuffer(r); return } else null

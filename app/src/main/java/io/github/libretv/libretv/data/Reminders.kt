@@ -86,7 +86,7 @@ object Reminders {
         val graph = (context.applicationContext as LibreTVApp).graph
         graph.settings.update { s -> s.copy(reminders = s.reminders.filterTo(HashSet()) { decode(it)?.key != r.key }) }
         if (graph.player.foreground) {
-            graph.reminderDue.value = r
+            graph.sendReminder(r)
             return
         }
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
