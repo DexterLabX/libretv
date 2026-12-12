@@ -1,0 +1,53 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Debug build and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4.2.2
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4.7.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle with cache
+        uses: gradle/actions/setup-gradle@v4.2.2
+        with:
+          cache-read-only: false
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --stacktrace --console=plain
+
+      - name: Run unit tests
+        run: ./gradlew test --stacktrace --console=plain
+
+      - name: Lint (errors fail, warnings visible)
+        run: ./gradlew lintDebug --stacktrace --console=plain
+
+      - name: Upload reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: reports
+          path: "**/build/reports/"
+          if-no-files-found: ignore
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: libretv-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

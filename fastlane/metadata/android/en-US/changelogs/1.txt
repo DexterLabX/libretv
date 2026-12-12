@@ -1,0 +1,1 @@
+First LibreTV release for Android TV and Google TV: M3U and Xtream sources, XMLTV guide, live TV, Movies & Series, recordings, parental control and optional sync.

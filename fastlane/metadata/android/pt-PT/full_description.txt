@@ -1,0 +1,6 @@
+O LibreTV é um leitor IPTV para Android TV e Google TV.
+
+Inclui fontes M3U/M3U8 e Xtream Codes, guias XMLTV, TV em direto,
+catch-up, gravações, favoritos, controlo parental e Filmes & Séries.
+
+O LibreTV é apenas um leitor. Não fornece nem vende canais ou listas.

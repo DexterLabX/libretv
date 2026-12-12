@@ -1,0 +1,6 @@
+LibreTV is an IPTV player for Android TV and Google TV.
+
+Features include M3U/M3U8 and Xtream Codes sources, XMLTV guides, live TV,
+catch-up, recordings, favourites, parental controls, and Movies & Series.
+
+LibreTV is a player only. It does not provide or sell channels or playlists.
