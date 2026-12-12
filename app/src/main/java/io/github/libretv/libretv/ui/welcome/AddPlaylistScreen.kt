@@ -204,7 +204,7 @@ private fun help(type: PlaylistType) = when (type) {
 }
 
 private fun validate(type: PlaylistType, url: String, server: String, user: String, pass: String, file: String?): String? = when (type) {
-    PlaylistType.M3U_URL -> if (!url.trim().startsWith("http://") && !url.trim().startsWith("https://")) "Enter an address starting with http:// or https://" else null
+    PlaylistType.M3U_URL -> if (!url.trim().startsWith("http://") && !url.trim().startsWith("https://")) t("Enter an address starting with http:// or https://") else null
     PlaylistType.XTREAM -> if (server.isBlank() || user.isBlank() || pass.isBlank()) t("Server, username and password are all required") else null
     PlaylistType.M3U_FILE -> if (file == null) t("Choose a playlist file first") else null
     PlaylistType.STALKER -> when {

@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A newer push/PR on the same ref cancels the run still in flight.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Debug build and unit tests
@@ -16,6 +21,10 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4.2.2
+
+      # Seconds long; fails fast before any Gradle work.
+      - name: Check i18n coverage
+        run: python3 tools/i18n_coverage.py
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4.7.0
