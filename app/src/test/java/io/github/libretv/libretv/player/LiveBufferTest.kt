@@ -19,7 +19,7 @@ import org.junit.Test
 class LiveBufferTest {
     private val server = MockWebServer()
     private val dir = Files.createTempDirectory("live").toFile()
-    private val video = (0..2).map { File("src/androidTest/assets/fixture/hls/video/seg0$it.ts").readBytes() }
+    private val video = (0..2).map { File("src/test/resources/fixture/hls/video/seg0$it.ts").readBytes() }
     private val routes = HashMap<String, () -> MockResponse>()
 
     init {

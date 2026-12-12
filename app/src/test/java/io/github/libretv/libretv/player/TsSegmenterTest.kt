@@ -7,8 +7,8 @@ import org.junit.Test
 
 /** Rewind live TV: a live MPEG-TS stream cut into HLS segments on the device. */
 class TsSegmenterTest {
-    /** The test stream: 12 s of 25 fps video, a keyframe every second (the emulator tests' HLS fixture, joined). */
-    private val stream = (0..2).flatMap { File("src/androidTest/assets/fixture/hls/video/seg0$it.ts").readBytes().toList() }.toByteArray()
+    /** The test stream: 12 s of 25 fps video, a keyframe every second (a small HLS fixture kept in src/test/resources, joined). */
+    private val stream = (0..2).flatMap { File("src/test/resources/fixture/hls/video/seg0$it.ts").readBytes().toList() }.toByteArray()
 
     private fun cut(data: ByteArray, chunk: Int): List<Pair<ByteArray, Long>> {
         val out = ArrayList<Pair<ByteArray, Long>>()

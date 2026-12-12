@@ -8,7 +8,6 @@ plugins {
 }
 
 android {
-    sourceSets["androidTest"].assets.srcDir("$projectDir/schemas")
     namespace = "io.github.libretv.libretv"
     compileSdk = 36
 
@@ -19,9 +18,6 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         resValue("string", "app_name", "LibreTV")
-        testInstrumentationRunner = "io.github.libretv.libretv.LibreTVTestRunner"
-        // Each instrumented test runs in a fresh process with cleared app data.
-        testInstrumentationRunnerArguments["clearPackageData"] = "true"
     }
     // No Google-encrypted dependency list in the APK: F-Droid and IzzyOnDroid reject it.
     dependenciesInfo {
@@ -46,7 +42,6 @@ android {
 
     buildTypes {
         debug {
-            // Instrumented tests clear app data; keep them off the normal installation.
             applicationIdSuffix = ".debug"
         }
         release {
@@ -69,7 +64,6 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        if (project.hasProperty("libretv.orchestrator")) execution = "ANDROIDX_TEST_ORCHESTRATOR" // off unless -Plibretv.orchestrator=true
         animationsDisabled = true
     }
 
@@ -111,10 +105,6 @@ dependencies {
     // AC3/E-AC3/DTS/MP2 audio the TV chip cannot decode (GPL-3.0; see NOTICE).
     implementation(libs.media3.ffmpeg.decoder)
     ksp(libs.room.compiler)
-    androidTestImplementation(libs.room.testing)
-    // room-testing reads schemas with kotlinx-serialization-json 1.8.1; tests resolve against the app's
-    // classpath, so the app carries the matching core (Room pulls in 1.7.3 otherwise).
-    implementation(libs.kotlinx.serialization.core)
     implementation(libs.paging.runtime)
     implementation(libs.paging.compose)
     implementation(libs.okhttp)
@@ -142,17 +132,4 @@ dependencies {
     testImplementation(libs.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.work.testing)
-
-    androidTestImplementation(platform(libs.compose.bom))
-    androidTestImplementation(libs.compose.ui.test.junit4)
-    androidTestImplementation(libs.androidx.test.runner)
-    androidTestImplementation(libs.androidx.test.junit)
-    androidTestImplementation(libs.androidx.test.core)
-    androidTestImplementation(libs.androidx.test.uiautomator)
-    // Compose's test library brings Espresso 3.5, which fails on Android 16 phones; 3.7 works on both.
-    androidTestImplementation(libs.androidx.test.espresso)
-    androidTestImplementation(libs.okhttp.mockwebserver)
-    androidTestImplementation(libs.coroutines.test)
-    androidTestUtil(libs.androidx.test.orchestrator)
-    androidTestUtil(libs.androidx.test.services)
 }

@@ -31,8 +31,8 @@ abstract class LibreTVDatabase : RoomDatabase() {
         fun create(context: Context): LibreTVDatabase =
             Room.databaseBuilder(context, LibreTVDatabase::class.java, "libretv.db")
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(*Migrations.ALL)
-                // Only a downgrade (older app over newer data) may start fresh; upgrades always migrate.
+                // The first public release is born at schema v8: no migrations below it exist.
+                // Only a downgrade (older app over newer data) may start fresh.
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()
     }
