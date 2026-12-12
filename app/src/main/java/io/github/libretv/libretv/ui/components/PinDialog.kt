@@ -58,18 +58,31 @@ fun PinDialog(title: String, onPin: (String) -> Boolean, onCancel: () -> Unit) {
     val lockout = prefs.pinLockout
     // "Close the PIN screen after": no key for that long, and the PIN screen goes back where it came from.
     val cancel by androidx.compose.runtime.rememberUpdatedState(onCancel)
+    val graph = io.github.libretv.libretv.ui.LocalGraph.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(digits, prefs.pinTimeoutSec) {
         if (prefs.pinTimeoutSec > 0) { kotlinx.coroutines.delay(prefs.pinTimeoutSec * 1_000L); cancel() }
     }
-    val wait by produceState(Parental.guard.waitMs()) { while (true) { value = Parental.guard.waitMs(); kotlinx.coroutines.delay(500) } }
+    // The lockout is part of the settings now: closing LibreTV doesn't reset it, so the wait comes from prefs.
+    val lockoutState = io.github.libretv.libretv.data.PinLockout(prefs.pinFailures, prefs.pinBlockedUntilMs, prefs.pinBackoffLevel)
+    val wait by produceState(0L, prefs.pinBlockedUntilMs) {
+        while (true) { value = lockoutState.waitMs(System.currentTimeMillis()); kotlinx.coroutines.delay(500) }
+    }
     fun add(d: Char) {
-        if (lockout && Parental.guard.waitMs() > 0) return
+        if (lockout && lockoutState.waitMs(System.currentTimeMillis()) > 0) return
         if (digits.length >= Parental.PIN_LENGTH) return
         digits += d
         wrong = false
         if (digits.length == Parental.PIN_LENGTH) {
             val ok = onPin(digits)
-            if (lockout) Parental.guard.onResult(ok)
+            if (lockout) {
+                val next = lockoutState.onResult(ok, System.currentTimeMillis())
+                scope.launch {
+                    graph.settings.update {
+                        it.copy(pinFailures = next.failures, pinBlockedUntilMs = next.blockedUntilMs, pinBackoffLevel = next.level)
+                    }
+                }
+            }
             if (!ok) { wrong = true; digits = "" }
         }
     }
@@ -81,7 +94,6 @@ fun PinDialog(title: String, onPin: (String) -> Boolean, onCancel: () -> Unit) {
 
     // Forgot PIN?: the recovery word set in Settings → Parental control opens the lock and removes the PIN.
     var recovering by remember { mutableStateOf(false) }
-    val graph = io.github.libretv.libretv.ui.LocalGraph.current
     val context = androidx.compose.ui.platform.LocalContext.current
     if (recovering) {
         io.github.libretv.libretv.ui.organise.TextInputDialog(t("Forgot PIN?"), t("Recovery word"), "", onSave = { word ->

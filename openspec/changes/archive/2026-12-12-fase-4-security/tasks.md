@@ -1,0 +1,23 @@
+# Tasks: Fase 4 — Segurança
+
+- [x] 1. Parental — sal por segredo + constant-time + legado migrado
+  - [x] 1.1 Helper único `hashSecret`; `hash()`/`recoveryHash()` geram sal fresco (SecureRandom 16 B), formato `v2:<sal>:<hash>`
+  - [x] 1.2 `matches()`/`recovers()` com `MessageDigest.isEqual`; legado hex aceite uma vez
+  - [x] 1.3 Migração pós-match nos call sites (`AppRoot.unlock`, `ContextSheet`, `ProfilePicker`, `SettingsScreen`)
+  - [x] 1.4 `ParentalTest` actualizado (v2, sal distinto, legado) + `PlayerControllerTest:222`
+- [x] 2. PinGuard persistente com backoff exponencial
+  - [x] 2.1 Campos/chaves novas em `AppSettings`/`SettingsStore` (falhas, blockedUntil, nível)
+  - [x] 2.2 Lógica pura testável (5→60 s, duplica até 15 min, sucesso reseta); `PinDialog` lê/escreve settings
+  - [x] 2.3 Testes com clock falso
+- [x] 3. Backup FORMAT 2 + encriptação opcional
+  - [x] 3.1 PBKDF2-HMAC-SHA256 manual (`Mac`) + AES-256-GCM (210k iterações, sal 16 B, IV 12 B)
+  - [x] 3.2 `toJson(password?)`: claro sem pin hash; encriptado com embrulho JSON
+  - [x] 3.3 `restore(json, password?, reload)`: decifra, força pin nulo em claro, devolve nomes falhados (D15)
+  - [x] 3.4 UI: prompt de password ao guardar/restaurar, aviso "PIN não restaurado", resumo de falhas; strings i18n
+  - [x] 3.5 `BackupTest`: claro sem pin, encriptado roundtrip, password errada, formato 1, reload com falha
+- [x] 4. PRIVACY
+  - [x] 4.1 `PRIVACY.md` — parágrafo do backup (logins; claro sem pin hash; encriptado com tudo)
+  - [x] 4.2 `tools/gen_privacy.py` + `docs/privacy.html` gerado
+- [x] 5. Verificação e fecho
+  - [x] 5.1 `./gradlew test` verde (sem instrumentados)
+  - [x] 5.2 `openspec validate fase-4-security --strict`, arquivar, commit, push

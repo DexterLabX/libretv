@@ -277,6 +277,11 @@ data class AppSettings(
     val unlockMinutes: Int = 0,
     /** Five wrong PINs in a row pause the PIN pad for a minute. */
     val pinLockout: Boolean = true,
+    /** Wrong PINs in a row and the lockout so far (see [PinLockout]); persisted so a restart doesn't reset it. */
+    val pinFailures: Int = 0,
+    val pinBlockedUntilMs: Long = 0L,
+    /** How many times the lockout pause has already doubled (60 s, 120 s, … up to 15 min). */
+    val pinBackoffLevel: Int = 0,
     /** udpxy-style proxy for udp:// and rtp:// channels ("192.168.1.1:4022"); null = play them directly. */
     val udpProxy: String? = null,
     /** Dolby / DTS go to the TV or receiver as they are when it can take them; off = LibreTV decodes them. */
@@ -466,6 +471,9 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
             p[ENGLISH_SUBTITLES] = next.englishSubtitles
             p.setOrRemove(PIN_HASH, next.pinHash)
             p.setOrRemove(PIN_RECOVERY, next.pinRecoveryHash)
+            p[PIN_FAILURES] = next.pinFailures
+            p[PIN_BLOCKED_UNTIL] = next.pinBlockedUntilMs
+            p[PIN_BACKOFF] = next.pinBackoffLevel
             p[LOCKED_CHANNELS] = next.lockedChannels
             p[LOCKED_GROUPS] = next.lockedGroups
             p[CATCHUP_GUESS] = next.catchupGuess
@@ -610,6 +618,9 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         englishSubtitles = p[ENGLISH_SUBTITLES] ?: true,
         pinHash = p[PIN_HASH],
         pinRecoveryHash = p[PIN_RECOVERY],
+        pinFailures = p[PIN_FAILURES] ?: 0,
+        pinBlockedUntilMs = p[PIN_BLOCKED_UNTIL] ?: 0L,
+        pinBackoffLevel = p[PIN_BACKOFF] ?: 0,
         lockedChannels = p[LOCKED_CHANNELS] ?: emptySet(),
         lockedGroups = p[LOCKED_GROUPS] ?: emptySet(),
         catchupGuess = p[CATCHUP_GUESS] ?: false,
@@ -755,6 +766,9 @@ class SettingsStore private constructor(private val store: DataStore<Preferences
         private val ENGLISH_SUBTITLES = booleanPreferencesKey("english_subtitles")
         private val PIN_HASH = stringPreferencesKey("parental_pin_hash")
         private val PIN_RECOVERY = stringPreferencesKey("parental_recovery_hash")
+        private val PIN_FAILURES = intPreferencesKey("parental_pin_failures")
+        private val PIN_BLOCKED_UNTIL = longPreferencesKey("parental_pin_blocked_until_ms")
+        private val PIN_BACKOFF = intPreferencesKey("parental_pin_backoff_level")
         private val LOCKED_CHANNELS = stringSetPreferencesKey("locked_channels")
         private val LOCKED_GROUPS = stringSetPreferencesKey("locked_groups")
         private val CATCHUP_GUESS = booleanPreferencesKey("catchup_guess")

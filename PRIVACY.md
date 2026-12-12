@@ -29,6 +29,15 @@ Nothing is uploaded automatically. In Settings → About, the viewer can choose
 sheet. The viewer decides where that file goes. Logins and link details are
 removed from the shared log.
 
+## Backup files
+
+A backup made in Settings → Backup is a file the viewer saves and keeps. It
+contains the playlist logins, because restoring needs them. A plain (unencrypted)
+backup does **not** contain the parental PIN hash. An encrypted backup, made
+with a password, contains everything — settings and PIN hash included — under
+that password; without the password it cannot be read again. LibreTV never
+uploads backup files anywhere.
+
 ## Third-party services
 
 IPTV sources and providers are independent services with their own privacy

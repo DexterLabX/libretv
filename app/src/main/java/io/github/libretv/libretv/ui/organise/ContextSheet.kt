@@ -109,7 +109,12 @@ fun ChannelSheet(
     when (val d = dialog) {
         is SheetDialog.Pin -> {
             io.github.libretv.libretv.ui.components.PinDialog(t("Enter the PIN"), onPin = { pin ->
-                io.github.libretv.libretv.data.Parental.matches(settings, pin).also { if (it) { graph.player.unlock(); d.then() } }
+                io.github.libretv.libretv.data.Parental.matches(settings, pin).also { if (it) {
+                    io.github.libretv.libretv.data.Parental.migratedPinHash(settings, pin)?.let { salted ->
+                        scope.launch { graph.settings.update { it.copy(pinHash = salted) } }
+                    }
+                    graph.player.unlock(); d.then()
+                } }
             }, onCancel = { dialog = null })
             return
         }

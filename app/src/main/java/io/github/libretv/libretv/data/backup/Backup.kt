@@ -5,9 +5,13 @@ import android.database.Cursor
 import io.github.libretv.libretv.data.SettingsStore
 import io.github.libretv.libretv.data.db.LibreTVDatabase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+/** The playlists whose channels couldn't be reloaded after a restore (the restore itself completed). */
+data class RestoreResult(val failedPlaylists: List<String> = emptyList(), val pinCleared: Boolean = false)
 
 /**
  * One file with everything a viewer set up: playlists (with their logins), favourites, recent channels,
@@ -15,6 +19,12 @@ import org.json.JSONObject
  * sources, where films and episodes were stopped, watched marks, each title's audio and subtitle choice,
  * and all settings: what a move to a new install carries. Channels,
  * programmes and the film lists are not saved, they load again from the provider; recordings stay behind.
+ *
+ * A plain (format 2) backup never carries the parental PIN hash, so a leaked plain backup can't be
+ * brute-forced for the PIN; with a [password] the whole backup — PIN hash included — is encrypted
+ * (AES-256-GCM under a key derived with PBKDF2-HMAC-SHA256, implemented by hand on `Mac` so it works
+ * on every API level). Format 1 plain backups (with the old unsalted PIN hash inside) still restore;
+ * the PIN hash they carry is dropped on the way in.
  */
 class Backup(private val db: LibreTVDatabase, private val settings: SettingsStore, private val appVersion: String) {
 
@@ -24,7 +34,16 @@ class Backup(private val db: LibreTVDatabase, private val settings: SettingsStor
         "watch_progress", "vod_mark", "title_pref",
     )
 
-    suspend fun toJson(nowMs: Long = System.currentTimeMillis()): String = withContext(Dispatchers.IO) {
+    /**
+     * The backup as JSON. With no [password] it's plain (format 2) and the settings carry no PIN hash;
+     * with one, the same JSON (PIN hash included) is encrypted inside the format-2 envelope.
+     */
+    suspend fun toJson(nowMs: Long = System.currentTimeMillis(), password: String? = null): String {
+        val plain = plainJson(nowMs, includePin = password != null)
+        return if (password == null) plain else encrypt(plain, password, nowMs)
+    }
+
+    private suspend fun plainJson(nowMs: Long, includePin: Boolean): String = withContext(Dispatchers.IO) {
         val sql = db.openHelper.readableDatabase
         val out = JSONObject()
             .put("app", io.github.libretv.libretv.APP_NAME)
@@ -48,8 +67,106 @@ class Backup(private val db: LibreTVDatabase, private val settings: SettingsStor
                 ),
             ),
         )
-        out.put("settings", encodeSettings(settings.exportRaw()))
+        // A plain backup never carries the parental PIN hashes (D14): they stay on this TV only.
+        val raw = settings.exportRaw().let { if (includePin) it else it - PIN_SETTING_KEYS }
+        out.put("settings", encodeSettings(raw))
         out.toString(1)
+    }
+
+    private fun encrypt(plain: String, password: String, nowMs: Long): String {
+        val salt = ByteArray(SALT_BYTES).also { java.security.SecureRandom().nextBytes(it) }
+        val iv = ByteArray(IV_BYTES).also { java.security.SecureRandom().nextBytes(it) }
+        val key = pbkdf2HmacSha256(password, salt, ITERATIONS, KEY_BYTES)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.GCMParameterSpec(128, iv))
+        val ciphertext = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        return JSONObject()
+            .put("app", io.github.libretv.libretv.APP_NAME)
+            .put("format", FORMAT)
+            .put("createdAt", nowMs)
+            .put("encrypted", true)
+            .put("kdf", "PBKDF2-HMAC-SHA256")
+            .put("iterations", ITERATIONS)
+            .put("salt", base64Encode(salt))
+            .put("iv", base64Encode(iv))
+            .put("ciphertext", base64Encode(ciphertext))
+            .toString(1)
+    }
+
+    private fun decrypt(root: JSONObject, password: String?): String {
+        require(password != null && password.isNotEmpty()) { "This backup needs its password" }
+        require(root.optString("kdf") == "PBKDF2-HMAC-SHA256") { "Unknown backup encryption" }
+        val iterations = root.getInt("iterations")
+        require(iterations in 1..MAX_ITERATIONS) { "Bad backup encryption parameters" }
+        val salt = base64Decode(root.getString("salt"))
+        val iv = base64Decode(root.getString("iv"))
+        val key = pbkdf2HmacSha256(password, salt, iterations, KEY_BYTES)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(base64Decode(root.getString("ciphertext"))), Charsets.UTF_8)
+    }
+
+    /**
+     * Standard Base64 (with padding), written out: `java.util.Base64` and `java.time` arrived with
+     * API 26 and LibreTV runs from API 24 (see NoJavaTimeTest), and `android.util.Base64` varies.
+     */
+    private fun base64Encode(data: ByteArray): String {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        val out = StringBuilder((data.size + 2) / 3 * 4)
+        var i = 0
+        while (i < data.size) {
+            val b0 = data[i].toInt() and 0xFF
+            val b1 = if (i + 1 < data.size) data[i + 1].toInt() and 0xFF else 0
+            val b2 = if (i + 2 < data.size) data[i + 2].toInt() and 0xFF else 0
+            out.append(alphabet[b0 ushr 2])
+            out.append(alphabet[(b0 shl 4 or (b1 ushr 4)) and 0x3F])
+            out.append(if (i + 1 < data.size) alphabet[(b1 shl 2 or (b2 ushr 6)) and 0x3F] else '=')
+            out.append(if (i + 2 < data.size) alphabet[b2 and 0x3F] else '=')
+            i += 3
+        }
+        return out.toString()
+    }
+
+    private fun base64Decode(text: String): ByteArray {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        val clean = text.filter { it != '=' }
+        val out = ByteArray(clean.length * 6 / 8)
+        var acc = 0
+        var bits = 0
+        var n = 0
+        for (c in clean) {
+            val v = alphabet.indexOf(c)
+            require(v >= 0) { "Bad backup encoding" }
+            acc = (acc shl 6) or v
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                out[n++] = (acc ushr bits).toByte()
+            }
+        }
+        return out.copyOf(n)
+    }
+
+    /** PBKDF2-HMAC-SHA256 by hand on `Mac` (present since API 1), so no `SecretKeyFactory` availability question. */
+    internal fun pbkdf2HmacSha256(password: String, salt: ByteArray, iterations: Int, keyBytes: Int): ByteArray {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(password.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        val out = ByteArray(keyBytes)
+        var block = 1
+        var offset = 0
+        while (offset < out.size) {
+            var u = mac.doFinal(salt + byteArrayOf((block ushr 24).toByte(), (block ushr 16).toByte(), (block ushr 8).toByte(), block.toByte()))
+            val t = u.copyOf()
+            repeat(iterations - 1) {
+                u = mac.doFinal(u)
+                for (i in t.indices) t[i] = (t[i].toInt() xor u[i].toInt()).toByte()
+            }
+            val n = minOf(mac.macLength, out.size - offset)
+            t.copyInto(out, offset, 0, n)
+            offset += n
+            block++
+        }
+        return out
     }
 
     private fun checkHeader(root: JSONObject) {
@@ -61,12 +178,19 @@ class Backup(private val db: LibreTVDatabase, private val settings: SettingsStor
         settings.importRaw(decodeSettings(root.optJSONObject("settings") ?: JSONObject()))
     }
 
+    /** Whether [json] is an encrypted backup (its password is needed to restore it). */
+    fun isEncrypted(json: String): Boolean = runCatching { JSONObject(json).optBoolean("encrypted") }.getOrDefault(false)
+
     /**
      * Replaces everything with [json]. [reloadPlaylist] fetches a playlist's channels and guide again
-     * (the real sync); the channel choices are applied once the channels are back.
+     * (the real sync); the channel choices are applied once the channels are back. A playlist whose
+     * reload fails is reported in the result (by name) and the rest still restore.
      */
-    suspend fun restore(json: String, reloadPlaylist: suspend (Long) -> Unit) {
-        val root = JSONObject(json)
+    suspend fun restore(json: String, password: String? = null, reloadPlaylist: suspend (Long) -> Unit): RestoreResult {
+        val outer = JSONObject(json)
+        checkHeader(outer)
+        val encrypted = outer.optBoolean("encrypted")
+        val root = if (encrypted) JSONObject(decrypt(outer, password)) else outer
         checkHeader(root)
         val t = root.getJSONObject("tables")
         withContext(Dispatchers.IO) {
@@ -85,10 +209,30 @@ class Backup(private val db: LibreTVDatabase, private val settings: SettingsStor
             }
         }
         importSettings(root)
+        // A plain backup carries no PIN hash (new ones) or an old unsalted one (format 1): either way
+        // the PIN does not come across — pinCleared tells the caller to say so. The lockout state is
+        // dropped too: it was counted against the PIN that isn't coming across.
+        val hadPin = settings.settings.first().let { it.pinHash != null || it.pinRecoveryHash != null }
+        val pinCleared = if (!encrypted && hadPin) {
+            settings.update {
+                it.copy(pinHash = null, pinRecoveryHash = null, pinFailures = 0, pinBlockedUntilMs = 0L, pinBackoffLevel = 0)
+            }
+            true
+        } else false
 
-        val playlistIds = (0 until (t.optJSONArray("playlist")?.length() ?: 0)).map { t.getJSONArray("playlist").getJSONObject(it).getLong("id") }
-        for (id in playlistIds) runCatching { reloadPlaylist(id) }
+        val playlists = t.optJSONArray("playlist") ?: JSONArray()
+        val names = HashMap<Long, String>()
+        val playlistIds = (0 until playlists.length()).map {
+            val p = playlists.getJSONObject(it)
+            names[p.getLong("id")] = p.optString("name")
+            p.getLong("id")
+        }
+        val failed = mutableListOf<String>()
+        for (id in playlistIds) {
+            runCatching { reloadPlaylist(id) }.onFailure { failed += names[id] ?: id.toString() }
+        }
         applyChannelChoices(root)
+        return RestoreResult(failedPlaylists = failed, pinCleared = pinCleared)
     }
 
     /** Hidden, sorted, renamed channels, their guide links and own numbers: once the channels are there. */
@@ -173,7 +317,20 @@ class Backup(private val db: LibreTVDatabase, private val settings: SettingsStor
             }
         }
 
-        const val FORMAT = 1
+        const val FORMAT = 2
+
+        /** DataStore keys a plain backup never carries. */
+        private val PIN_SETTING_KEYS = setOf("parental_pin_hash", "parental_recovery_hash")
+
+        private const val SALT_BYTES = 16
+        private const val IV_BYTES = 12
+        private const val KEY_BYTES = 32
+
+        /** PBKDF2 iterations: well above a guessing spree, light enough for a slow TV box. */
+        private const val ITERATIONS = 210_000
+
+        /** A hostile backup file can't ask for more work than this. */
+        private const val MAX_ITERATIONS = 2_000_000
 
         /** Every table, children before parents, cleared before a restore. */
         private val CLEAR_ORDER = listOf(

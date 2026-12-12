@@ -33,7 +33,16 @@ fun ProfilePicker(onDone: () -> Unit) {
         graph.appScope.launch { switchProfile(graph, p) }
     }
     leaving?.let { p ->
-        PinDialog(t("Enter the PIN to leave the kids profile"), onPin = { pin -> Parental.matches(settings, pin).also { ok -> if (ok) go(p) } }, onCancel = { leaving = null })
+        PinDialog(t("Enter the PIN to leave the kids profile"), onPin = { pin ->
+            Parental.matches(settings, pin).also { ok ->
+                if (ok) {
+                    Parental.migratedPinHash(settings, pin)?.let { salted ->
+                        graph.appScope.launch { graph.settings.update { it.copy(pinHash = salted) } }
+                    }
+                    go(p)
+                }
+            }
+        }, onCancel = { leaving = null })
         return
     }
     ChoiceDialog(

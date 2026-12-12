@@ -181,4 +181,96 @@ class BackupTest {
         val r = runCatching { Backup(target, newSettings(), "0.1.0").restore("""{"app":"Other"}""") {} }
         assertTrue(r.isFailure)
     }
+
+    /** PBKDF2-HMAC-SHA256 against the RFC 7914 test vectors (dkLen 32). */
+    @Test
+    fun pbkdf2MatchesTheReferenceVectors() {
+        val b = Backup(source, newSettings(), "1")
+        fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+        assertEquals(
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b",
+            hex(b.pbkdf2HmacSha256("password", "salt".toByteArray(), 1, 32)),
+        )
+        assertEquals(
+            "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43",
+            hex(b.pbkdf2HmacSha256("password", "salt".toByteArray(), 2, 32)),
+        )
+        assertEquals(
+            "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a",
+            hex(b.pbkdf2HmacSha256("password", "salt".toByteArray(), 4096, 32)),
+        )
+    }
+
+    /** A plain backup never carries the PIN hash; restoring it leaves no PIN behind. */
+    @Test
+    fun aPlainBackupCarriesNoPinHash() = runBlocking {
+        val pid = source.playlists().insert(PlaylistEntity(name = "P", type = PlaylistType.M3U_URL, url = "http://x/l.m3u"))
+        val settings = newSettings()
+        settings.update { it.copy(activePlaylistId = pid, pinHash = io.github.libretv.libretv.data.Parental.hash("1234")) }
+        val json = Backup(source, settings, "0.1.0").toJson(nowMs = 42)
+        val root = JSONObject(json)
+        assertEquals(2, root.getInt("format"))
+        assertTrue("no encrypted envelope", !root.optBoolean("encrypted"))
+        assertTrue("the PIN hash must not be in a plain backup", !json.contains("parental_pin_hash"))
+        val restored = newSettings()
+        restored.update { it.copy(pinHash = io.github.libretv.libretv.data.Parental.hash("9999")) } // the target's own PIN
+        Backup(target, restored, "0.1.0").restore(json) {}
+        assertEquals(null, restored.settings.first().pinHash)
+    }
+
+    /** An encrypted backup round-trips everything, PIN hash included; the wrong password gets nothing. */
+    @Test
+    fun anEncryptedBackupRestoresWithItsPasswordOnly() = runBlocking {
+        val pid = source.playlists().insert(PlaylistEntity(name = "My IPTV", type = PlaylistType.XTREAM, url = null, xtreamServer = "http://s", xtreamUser = "u", xtreamPass = "p"))
+        val settings = newSettings()
+        settings.update { it.copy(activePlaylistId = pid, zoomPercent = 110, pinHash = io.github.libretv.libretv.data.Parental.hash("1234")) }
+        val json = Backup(source, settings, "0.1.0").toJson(nowMs = 42, password = "correct horse")
+        val root = JSONObject(json)
+        assertTrue(root.optBoolean("encrypted"))
+        assertTrue("no plaintext settings in the envelope", !root.has("settings"))
+        assertTrue("no plaintext login in the envelope", !json.contains("\"xtreamPass\":\"p\""))
+        assertTrue(runCatching { Backup(newDb(), newSettings(), "0.1.0").restore(json, password = "wrong") {} }.isFailure)
+        assertTrue(runCatching { Backup(newDb(), newSettings(), "0.1.0").restore(json) {} }.isFailure)
+        val restored = newSettings()
+        Backup(target, restored, "0.1.0").restore(json, password = "correct horse") {}
+        val s = restored.settings.first()
+        assertEquals(110, s.zoomPercent)
+        assertTrue("the PIN hash comes across encrypted", io.github.libretv.libretv.data.Parental.matches(s, "1234"))
+        assertEquals("p", target.playlists().get(pid)!!.xtreamPass)
+    }
+
+    /** A format-1 plain backup (which did carry the old PIN hash) still restores; the PIN doesn't come across. */
+    @Test
+    fun aFormat1BackupRestoresButDropsItsPinHash() = runBlocking {
+        val pid = source.playlists().insert(PlaylistEntity(name = "P", type = PlaylistType.M3U_URL, url = "http://x/l.m3u"))
+        val settings = newSettings()
+        val legacyHash = java.security.MessageDigest.getInstance("SHA-256").digest("libretv-pin:1234".toByteArray())
+            .joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+        settings.update { it.copy(activePlaylistId = pid, pinHash = legacyHash, zoomPercent = 130) }
+        val json = JSONObject(Backup(source, settings, "0.1.0").toJson(nowMs = 42))
+        // Pretend it's the old format: put the PIN hash back and roll the format number down.
+        json.put("format", 1)
+        json.getJSONObject("settings").put("parental_pin_hash", JSONObject().put("t", "s").put("v", legacyHash))
+        val restored = newSettings()
+        val result = Backup(target, restored, "0.1.0").restore(json.toString()) {}
+        assertTrue(result.pinCleared)
+        val s = restored.settings.first()
+        assertEquals(null, s.pinHash)
+        assertEquals(130, s.zoomPercent)
+    }
+
+    /** A playlist that can't reload is named in the result; the others still come back. */
+    @Test
+    fun aPlaylistThatCantReloadIsNamedAndTheRestComeBack() = runBlocking {
+        val good = source.playlists().insert(PlaylistEntity(name = "Good", type = PlaylistType.M3U_URL, url = "http://x/g.m3u"))
+        val bad = source.playlists().insert(PlaylistEntity(name = "Provider down", type = PlaylistType.M3U_URL, url = "http://x/b.m3u"))
+        val json = Backup(source, newSettings(), "0.1.0").toJson(nowMs = 42)
+        val result = Backup(target, newSettings(), "0.1.0").restore(json) { id ->
+            if (id == bad) throw java.io.IOException("provider unreachable")
+            target.channels().insertAll(channels(id))
+        }
+        assertEquals(listOf("Provider down"), result.failedPlaylists)
+        assertTrue("the other playlist still loaded", target.channels().byKey(good, "A") != null)
+        assertEquals(null, target.playlists().get(bad)!!.lastSyncAt)
+    }
 }

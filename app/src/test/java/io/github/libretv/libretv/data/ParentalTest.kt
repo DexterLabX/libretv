@@ -1,6 +1,7 @@
 package io.github.libretv.libretv.data
 
 import io.github.libretv.libretv.data.db.ChannelEntity
+import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -17,13 +18,44 @@ class ParentalTest {
     @Test
     fun thePinIsStoredAsAHashOnly() {
         val hash = Parental.hash("1234")
-        assertEquals(64, hash.length)
+        assertTrue("salted format v2:<salt>:<hash>", hash.startsWith("v2:") && hash.count { it == ':' } == 2)
         assertNotEquals("1234", hash)
-        assertEquals("the same PIN always gives the same hash", hash, Parental.hash("1234"))
+        // A fresh salt each time: the same PIN stored twice looks different, and both match.
+        val again = Parental.hash("1234")
+        assertNotEquals(hash, again)
         val s = AppSettings(pinHash = hash)
+        val s2 = AppSettings(pinHash = again)
         assertTrue(Parental.matches(s, "1234"))
+        assertTrue(Parental.matches(s2, "1234"))
         assertFalse(Parental.matches(s, "4321"))
         assertFalse("no PIN set: nothing matches", Parental.matches(AppSettings(), "1234"))
+        // A tampered salt or hash never matches.
+        val parts = hash.split(":")
+        val tampered = listOf(parts[0], "00" + parts[1].drop(2), parts[2]).joinToString(":")
+        assertFalse(Parental.matches(AppSettings(pinHash = tampered), "1234"))
+    }
+
+    /** An older install's unsalted hash still opens once, and migrates to the salted format. */
+    @Test
+    fun aLegacyUnsaltedPinStillMatchesAndMigrates() {
+        val legacy = MessageDigest.getInstance("SHA-256").digest("libretv-pin:1234".toByteArray())
+            .joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+        val s = AppSettings(pinHash = legacy)
+        assertTrue(Parental.matches(s, "1234"))
+        assertFalse(Parental.matches(s, "4321"))
+        val migrated = Parental.migratedPinHash(s, "1234")!!
+        assertTrue(migrated.startsWith("v2:"))
+        assertTrue(Parental.matches(AppSettings(pinHash = migrated), "1234"))
+        assertEquals(null, Parental.migratedPinHash(AppSettings(pinHash = migrated), "1234"))
+        assertEquals(null, Parental.migratedPinHash(s, "4321"))
+        // The recovery word migrates the same way.
+        val legacyWord = MessageDigest.getInstance("SHA-256").digest("libretv-recovery:sunflower".toByteArray())
+            .joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+        val sw = AppSettings(pinRecoveryHash = legacyWord)
+        assertTrue(Parental.recovers(sw, "  sunflower "))
+        val migratedWord = Parental.migratedRecoveryHash(sw, "sunflower")!!
+        assertTrue(migratedWord.startsWith("v2:"))
+        assertTrue(Parental.recovers(AppSettings(pinRecoveryHash = migratedWord), "SUNFLOWER"))
     }
 
     @Test
@@ -41,18 +73,43 @@ class ParentalTest {
     @Test
     fun fiveWrongPinsPauseThePadForAMinute() {
         var now = 0L
-        val guard = PinGuard(clock = { now })
-        repeat(4) { guard.onResult(false) }
-        assertEquals(0L, guard.waitMs())
-        guard.onResult(true) // a right PIN starts the count again
-        repeat(4) { guard.onResult(false) }
-        assertEquals(0L, guard.waitMs())
-        guard.onResult(false)
-        assertEquals(PinGuard.PAUSE_MS, guard.waitMs())
+        var state = PinLockout()
+        val wrong = { state = state.onResult(false, now) }
+        repeat(4) { wrong() }
+        assertEquals(0L, state.waitMs(now))
+        state = state.onResult(true, now) // a right PIN starts the count again
+        repeat(4) { wrong() }
+        assertEquals(0L, state.waitMs(now))
+        wrong()
+        assertEquals(PinLockout.PAUSE_MS, state.waitMs(now))
         now += 45_000
-        assertEquals(15_000L, guard.waitMs())
+        assertEquals(15_000L, state.waitMs(now))
         now += 15_000
-        assertEquals(0L, guard.waitMs())
+        assertEquals(0L, state.waitMs(now))
+    }
+
+    /** Each new run of 5 wrong PINs doubles the pause, up to 15 minutes; a right PIN resets it all. */
+    @Test
+    fun thePauseDoublesEachTimeUpToFifteenMinutes() {
+        var now = 0L
+        var state = PinLockout()
+        fun fiveWrong() { repeat(5) { state = state.onResult(false, now) } }
+        fiveWrong()
+        assertEquals(60_000L, state.waitMs(now))
+        now += state.waitMs(now); fiveWrong()
+        assertEquals(120_000L, state.waitMs(now))
+        now += state.waitMs(now); fiveWrong()
+        assertEquals(240_000L, state.waitMs(now))
+        now += state.waitMs(now); fiveWrong()
+        assertEquals(480_000L, state.waitMs(now))
+        now += state.waitMs(now); fiveWrong()
+        assertEquals(PinLockout.MAX_PAUSE_MS, state.waitMs(now))
+        now += state.waitMs(now); fiveWrong()
+        assertEquals("capped at 15 minutes", PinLockout.MAX_PAUSE_MS, state.waitMs(now))
+        state = state.onResult(true, now)
+        assertEquals(PinLockout(), state)
+        fiveWrong()
+        assertEquals("after a right PIN the pause starts at a minute again", 60_000L, state.waitMs(now))
     }
 
     /** the recovery word opens a forgotten PIN; its case and spaces don't matter. */

@@ -232,6 +232,10 @@ fun AppRoot() {
             toast?.let { io.github.libretv.libretv.ui.player.Toast(it) }
             fun unlock(pin: String): Boolean {
                 if (!io.github.libretv.libretv.data.Parental.matches(appSettings, pin)) return false
+                // An older install's unsalted PIN hash: re-store it salted now that it matched.
+                io.github.libretv.libretv.data.Parental.migratedPinHash(appSettings, pin)?.let { salted ->
+                    graph.appScope.launch { graph.settings.update { it.copy(pinHash = salted) } }
+                }
                 graph.player.unlock()
                 return true
             }
