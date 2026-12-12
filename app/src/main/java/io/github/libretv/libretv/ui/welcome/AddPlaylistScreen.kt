@@ -44,8 +44,6 @@ import io.github.libretv.libretv.ui.components.ActionButton
 import io.github.libretv.libretv.ui.components.ToggleRow
 import io.github.libretv.libretv.ui.components.TvTextField
 import io.github.libretv.libretv.ui.theme.Tokens
-import io.github.libretv.libretv.data.PhoneLink
-import io.github.libretv.libretv.ui.components.PhonePanel
 import java.io.File
 import kotlinx.coroutines.launch
 import io.github.libretv.libretv.ui.t
@@ -125,42 +123,6 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
         }
     }
 
-    // Sent from the phone ("Easier with your phone"): added at once and loaded, like Add playlist here.
-    suspend fun fromPhone(f: Map<String, String>) {
-        val repo = graph.playlists
-        val given = f["name"].orEmpty().trim()
-        val id = when (f["type"]) {
-            "xtream" -> {
-                val s = f["server"].orEmpty().trim()
-                val u = f["username"].orEmpty().trim()
-                val p = f["password"].orEmpty()
-                if (s.isBlank() || u.isBlank() || p.isBlank()) { error = t("Server, username and password are all required"); return }
-                repo.addXtream(given.ifBlank { defaultName(s) }, XtreamCredentials(s, u, p), preferHls = false)
-            }
-            "m3u" -> {
-                val link = f["url"].orEmpty().trim()
-                if (!link.startsWith("http://") && !link.startsWith("https://")) { error = t("Enter an address starting with http:// or https://"); return }
-                repo.addM3uUrl(given.ifBlank { defaultName(link) }, link, null, null)
-            }
-            "file" -> {
-                val text = f["m3u"].orEmpty()
-                if (!text.contains("#EXTINF")) { error = t("That file isn't an M3U playlist."); return }
-                val file = File(context.filesDir, "playlists/phone-${System.currentTimeMillis()}.m3u").apply { parentFile?.mkdirs(); writeText(text) }
-                repo.addM3uFile(given.ifBlank { f["filename"]?.substringBeforeLast('.')?.ifBlank { null } ?: t("Local playlist") }, file.absolutePath, null)
-            }
-            // a Stalker portal from the phone, as Add playlist takes it here.
-            "stalker" -> {
-                val portal = f["portal"].orEmpty().trim()
-                if (portal.isBlank()) { error = t("Enter the portal address your provider gave you"); return }
-                val mac = StalkerUrls.mac(f["mac"].orEmpty()) ?: run { error = t("Enter the MAC address, for example 00:1A:79:12:34:56"); return }
-                repo.addStalker(given.ifBlank { defaultName(portal) }, portal, mac, box = StalkerBox.encode(f["sn"].orEmpty(), f["device_id"].orEmpty()))
-            }
-            else -> return
-        }
-        nav.push(Screen.Syncing(id))
-    }
-    val phoneHelp = editId == null
-
     val header = @Composable {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(if (editId != null) t("Edit playlist") else title(type), style = TextStyle(color = Tokens.Text, fontSize = Tokens.TitleSize, fontWeight = FontWeight.SemiBold))
@@ -220,7 +182,6 @@ fun AddPlaylistScreen(type: PlaylistType, editId: Long? = null) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
             Column(Modifier.width(300.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 header()
-                if (phoneHelp) PhonePanel(PhoneLink.Form.PLAYLIST, ::fromPhone, Modifier.fillMaxWidth())
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) { form() }
         }
